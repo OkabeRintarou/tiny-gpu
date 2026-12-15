@@ -1,0 +1,10 @@
+.orch/
+.venv/
+build/
+obj_dir/
+__pycache__/
+*.vcd
+*.fst
+*.o
+*.elf
+*.bin
