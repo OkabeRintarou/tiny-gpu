@@ -51,6 +51,9 @@ jobs:
       - name: Run ISS verification
         run: ./scripts/verify_iss.sh
 
+      - name: Run RTL 3-tool & lockstep verification
+        run: ./scripts/verify_rtl.sh
+
       - name: Run pytest suite
         shell: bash
         run: |
