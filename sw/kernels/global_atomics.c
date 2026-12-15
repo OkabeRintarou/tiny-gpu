@@ -1,4 +1,4 @@
-/* M1 kernel (d): global & shared atomics contention test (tg.add.w, tg.swap.w). */
+/* Device kernel: global & shared atomics contention test (tg.add.w, tg.swap.w). */
 
 #include "tinygpu_device.h"
 

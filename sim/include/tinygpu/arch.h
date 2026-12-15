@@ -107,7 +107,7 @@ struct MachineConfig {
     uint32_t warp_width      = 8;      // W: 8 or 16
     uint32_t alus_per_core   = 8;      // L: divides W
     uint32_t shared_capacity = 32768;  // bytes/core: 16/32/64 KiB
-    uint32_t features        = 0;      // M1 bring-up default: integer only
+    uint32_t features        = 0;      // integer bring-up default: no F/BF/MMA
 };
 
 // 64-byte ring command descriptor (16 x u32)

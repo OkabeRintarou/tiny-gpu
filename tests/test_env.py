@@ -1,4 +1,4 @@
-"""M0 Python / CPU PyTorch toolchain smoke test."""
+"""Python / CPU PyTorch toolchain smoke test."""
 
 import numpy as np
 import torch

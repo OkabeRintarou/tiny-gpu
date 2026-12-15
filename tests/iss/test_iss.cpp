@@ -783,6 +783,6 @@ int main() {
         std::fprintf(stderr, "TOTAL FAILURES: %d\n", g_failures);
         return 1;
     }
-    std::printf("ALL M1 ISS TESTS PASSED\n");
+    std::printf("ALL ISS TESTS PASSED\n");
     return 0;
 }

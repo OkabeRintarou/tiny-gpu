@@ -23,14 +23,14 @@ target_compile_options(tinygpu_sim PRIVATE
 
 enable_testing()
 
-add_executable(m1_iss_tests
-    tests/m1_iss/test_m1_iss.cpp
+add_executable(iss_tests
+    tests/iss/test_iss.cpp
 )
 
-target_link_libraries(m1_iss_tests PRIVATE tinygpu_sim)
-target_compile_options(m1_iss_tests PRIVATE -Wall -Wextra -Werror)
-target_compile_definitions(m1_iss_tests PRIVATE
-    TINYGPU_KERNEL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/build/kernels_m1"
+target_link_libraries(iss_tests PRIVATE tinygpu_sim)
+target_compile_options(iss_tests PRIVATE -Wall -Wextra -Werror)
+target_compile_definitions(iss_tests PRIVATE
+    TINYGPU_KERNEL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/build/kernels"
 )
 
-add_test(NAME m1_iss_tests COMMAND m1_iss_tests)
+add_test(NAME iss_tests COMMAND iss_tests)

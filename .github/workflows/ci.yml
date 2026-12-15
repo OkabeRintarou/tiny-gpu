@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify (M0)
+    name: Verify
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -33,7 +33,7 @@ jobs:
       - name: Install EDA / LLVM toolchain
         # apt installs the shared libraries the user-space extracted tools
         # (scripts/setup_tools.sh) depend on. setup_tools.sh is idempotent and
-        # is also invoked by scripts/verify_m0.sh.
+        # is also invoked by scripts/verify_toolchain.sh.
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -45,35 +45,15 @@ jobs:
             yosys \
             build-essential
 
-      - name: Run M0 verification gate
-        run: ./scripts/verify_m0.sh
+      - name: Run toolchain verification
+        run: ./scripts/verify_toolchain.sh
 
-      - name: Run M1 C++ / pytest tests (if present)
-        # Safe no-op on M0-only commits: only runs when sim/Makefile or
-        # tests/test_m1_*.py exist.
+      - name: Run ISS verification
+        run: ./scripts/verify_iss.sh
+
+      - name: Run pytest suite
         shell: bash
         run: |
           set -euo pipefail
-          ran=0
-
-          if [[ -f sim/Makefile ]]; then
-            echo "=== [M1] Building and running sim/ ==="
-            ./scripts/setup_tools.sh
-            # shellcheck source=scripts/env.sh
-            source scripts/env.sh
-            make -C sim
-            ran=1
-          fi
-
-          shopt -s nullglob
-          m1_tests=(tests/test_m1_*.py)
-          if (( ${#m1_tests[@]} > 0 )); then
-            echo "=== [M1] Running pytest: ${m1_tests[*]} ==="
-            source scripts/env.sh
-            uv run pytest -q "${m1_tests[@]}"
-            ran=1
-          fi
-
-          if (( ran == 0 )); then
-            echo "No sim/Makefile or tests/test_m1_*.py found; skipping M1 tests (M0-only commit)."
-          fi
+          source scripts/env.sh
+          uv run pytest -q tests/

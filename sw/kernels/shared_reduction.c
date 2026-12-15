@@ -1,4 +1,4 @@
-/* M1 kernel (c): block-wide shared memory reduction using tg.st.s, tg.ld.s, and tg.bar.
+/* Device kernel: block-wide shared memory reduction using tg.st.s, tg.ld.s, and tg.bar.
  * Works for arbitrary block_threads (including non-power-of-two / partial tail warps).
  */
 

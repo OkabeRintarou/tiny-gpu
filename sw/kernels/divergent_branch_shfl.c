@@ -1,4 +1,4 @@
-/* M1 kernel (b): divergent branch, tg.split / tg.join, tg.ballot, and tg.shfl. */
+/* Device kernel: divergent branch, tg.split / tg.join, tg.ballot, and tg.shfl. */
 
 #include "tinygpu_device.h"
 

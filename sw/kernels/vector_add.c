@@ -1,4 +1,4 @@
-/* M1 kernel (a): integer vector_add with tail mask support (W=8 or W=16). */
+/* Device kernel: integer vector_add with tail mask support (W=8 or W=16). */
 
 #include "tinygpu_device.h"
 

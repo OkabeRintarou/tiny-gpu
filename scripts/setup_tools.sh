@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Idempotent user-space setup for tiny-gpu M0 EDA and LLVM linker tools.
+# Idempotent user-space setup for tiny-gpu EDA and LLVM linker tools.
 # Downloads Ubuntu packages with apt-get download and extracts them into
 # $TINY_GPU_TOOLS_DIR (default: ~/.local/share/tiny-gpu-eda) without sudo.
 
 set -euo pipefail
 
 TOOLS_DIR="${TINY_GPU_TOOLS_DIR:-$HOME/.local/share/tiny-gpu-eda}"
-STAMP_FILE="$TOOLS_DIR/.installed-m0-v1"
+STAMP_FILE="$TOOLS_DIR/.installed-eda-v1"
 PACKAGES=(
     verilator
     iverilog

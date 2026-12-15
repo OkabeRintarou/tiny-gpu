@@ -4,7 +4,7 @@
 machine that runs ordinary freestanding C kernels. The end test is ResNet-50
 inference **and parameter updates** on the same device binaries in the ISS and
 RTL. Start with correctness on one core; add throughput without changing the
-programming model. `M0`–`M4` below are acceptance gates.
+programming model. The delivery gates below define acceptance criteria.
 
 ## 1. Machine
 
@@ -32,7 +32,7 @@ programming model. `M0`–`M4` below are acceptance gates.
 | `C` cores, `P` resident warps/core | 1, 4 | 1–8, 1–16 respectively; one block/core |
 | `W` lanes/warp, `L` physical ALUs/core | 8, 8 | W = 8 or 16; L divides W; serialize groups over W/L beats |
 | Shared SRAM/core | 32 KiB | 16/32/64 KiB; 8 banks, one 32-bit word/bank/cycle |
-| `F / BF / MMA` | 1 / 0 / 0 | MMA requires BF, BF requires F; M1 may omit F |
+| `F / BF / MMA` | 1 / 0 / 0 | MMA requires BF, BF requires F; integer bring-up may omit F |
 | DRAM port | 128 bits | 16-byte beats, 64-byte aligned coalescing sectors; 2 GiB addressable |
 
 - Dispatch linear blocks in increasing order to free cores. A block fits entirely
@@ -296,7 +296,7 @@ Microbatch BN differs from full-batch BN; use the same grouping in the reference
 ## 5. Verification and delivery gates
 
 Only free/open-source tools. Write synthesizable IEEE 1800-2012 SystemVerilog,
-no Chisel. From the first RTL commit (M0), every supported DUT configuration
+no Chisel. From the first RTL commit, every supported DUT configuration
 must pass all three checks: Verilator 5.020 `--lint-only`, Icarus Verilog 12
 `-g2012 -s <top>` elaboration and Yosys 0.33 `read_verilog -sv …; synth -top <top>`.
 Reject unimplemented constructs even on a zero exit status. Icarus including
@@ -334,10 +334,10 @@ Keep tracing, reference arithmetic and simulation-only checks in the harness.
    atomic contention, bad descriptors, counter wrap, reset and FP edge cases.
    Cross-check small tests in Icarus; lint and synthesize each supported build.
 
-**Training fixture and calibration (M3/M4).** Seed PyTorch with 2 immediately
+**Training fixture and calibration (ResNet-18 / ResNet-50).** Seed PyTorch with 2 immediately
 before constructing layers with their default initializers; then zero the
 last BN scale in each residual branch. Fix SGD at
-η=0.01, μ=0.9, λ=1e−4. For the M4 smoke batch, seed the CPU generator with 0,
+η=0.01, μ=0.9, λ=1e−4. For the ResNet-50 smoke batch, seed the CPU generator with 0,
 draw `randn(8,3,224,224)` then `randint(0,1000,(8,))`, and use one BN group.
 Save the actual tensors, initial state, library versions and thread counts.
 
@@ -353,11 +353,11 @@ raise tolerances or count an uncalibrated run as a pass.
 
 | Gate | Required demonstration before advancing |
 |---|---|
-| M0 — toolchain | Pin open tools and uv dependencies; build and disassemble a freestanding RV32 ELF with custom words. Run a trivial DUT in Verilator 5.020 and Icarus; Yosys synth smoke test. |
-| M1 — RV32 SIMT | C++ ISS and one-core integer RTL: boot from ring, run C vector add, divergent branch/shuffle, shared reduction and atomic tests in retirement lockstep. Pass fault and randomized stall tests. |
-| M2 — MNIST MLP | Add full scalar F, arena/runtime and FP32 kernels. Match forward, backward and one SGD step on ISS and small RTL fixtures; demonstrate decreasing training loss on ISS. |
-| M3 — ResNet-18 | Lower CIFAR-10 graph, validate residual/BN/conv forward and backward on ISS, train a fixed subset; lockstep representative layer tiles in RTL. Profile bytes/cycles, then validate optional BF and MMA against scalar FMA. |
-| M4 — ResNet-50 | Run complete 224×224 inference and training steps on ISS plus teacher-forced kernel checks; compare logits, top-1, gradients, BN and momentum updates with PyTorch. Lockstep sampled layer tiles and edge cases in RTL. Overfit the calibrated 8-image batch for 20 steps without teacher forcing: both losses must fall and final FP32 loss must agree within 5% relative or 0.01 absolute. Record seed, weights, LR schedule and batch grouping. Repeat with BF16 against matched precision when enabled. |
+| Toolchain bring-up | Pin open tools and uv dependencies; build and disassemble a freestanding RV32 ELF with custom words. Run a trivial DUT in Verilator 5.020 and Icarus; Yosys synth smoke test. |
+| RV32 SIMT bring-up | C++ ISS and one-core integer RTL: boot from ring, run C vector add, divergent branch/shuffle, shared reduction and atomic tests in retirement lockstep. Pass fault and randomized stall tests. |
+| MNIST MLP (FP32) | Add full scalar F, arena/runtime and FP32 kernels. Match forward, backward and one SGD step on ISS and small RTL fixtures; demonstrate decreasing training loss on ISS. |
+| ResNet-18 (CIFAR-10) | Lower CIFAR-10 graph, validate residual/BN/conv forward and backward on ISS, train a fixed subset; lockstep representative layer tiles in RTL. Profile bytes/cycles, then validate optional BF and MMA against scalar FMA. |
+| ResNet-50 (ImageNet-scale) | Run complete 224×224 inference and training steps on ISS plus teacher-forced kernel checks; compare logits, top-1, gradients, BN and momentum updates with PyTorch. Lockstep sampled layer tiles and edge cases in RTL. Overfit the calibrated 8-image batch for 20 steps without teacher forcing: both losses must fall and final FP32 loss must agree within 5% relative or 0.01 absolute. Record seed, weights, LR schedule and batch grouping. Repeat with BF16 against matched precision when enabled. |
 
 At 64 MAC/cycle, even ideal forward compute takes ~64 million cycles/image
 (~11 minutes at a hypothetical 100 k simulated cycles/s); scalar RTL and

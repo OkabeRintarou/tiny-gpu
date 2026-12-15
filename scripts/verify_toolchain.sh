@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end M0 verification gate (docs/architecture.md Section 5):
+# End-to-end toolchain verification gate (docs/architecture.md Section 5):
 #   1. Ensure user-space EDA & LLD tools are installed and activated
 #   2. Verify pinned tool versions and uv CPU PyTorch environment
 #   3. Build & disassemble freestanding RV32IMF+Zicsr+SIMT custom-word ELF (-O0 & -O2)
@@ -14,7 +14,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "=== [M0 1/5] Setup & activate user-space toolchain ==="
+echo "=== [toolchain 1/5] Setup & activate user-space toolchain ==="
 ./scripts/setup_tools.sh
 # shellcheck source=scripts/env.sh
 source "$ROOT_DIR/scripts/env.sh"
@@ -33,14 +33,14 @@ yosys -V
 ld.lld-18 --version
 (llvm-objdump-18 --version | head -n 2) || true
 
-echo "=== [M0 2/5] Verify uv Python venv + CPU PyTorch ==="
+echo "=== [toolchain 2/5] Verify uv Python venv + CPU PyTorch ==="
 uv sync --frozen
-uv run pytest -q tests/test_m0_env.py
+uv run pytest -q tests/test_env.py
 
-echo "=== [M0 3/5] Freestanding RV32IMF+Zicsr+SIMT custom-word ELF smoke ==="
+echo "=== [toolchain 3/5] Freestanding RV32IMF+Zicsr+SIMT custom-word ELF smoke ==="
 make -C "$ROOT_DIR/sw/smoke" clean check
 
-echo "=== [M0 4/5] 3-tool SystemVerilog DUT smoke (Verilator / Icarus / Yosys) ==="
+echo "=== [toolchain 4/5] 3-tool SystemVerilog DUT smoke (Verilator / Icarus / Yosys) ==="
 RTL_BUILD="$ROOT_DIR/build/rtl_smoke"
 rm -rf "$RTL_BUILD"
 mkdir -p "$RTL_BUILD"
@@ -104,4 +104,4 @@ if grep -qiE "warning|error|unimplemented" "$RTL_BUILD/yosys_w16.log"; then
 fi
 echo "[yosys] smoke_alu W=8 and W=16 synth PASS"
 
-echo "=== [M0 5/5] All M0 verification checks PASSED ==="
+echo "=== [toolchain 5/5] All toolchain verification checks PASSED ==="

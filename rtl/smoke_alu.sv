@@ -1,4 +1,4 @@
-// tiny-gpu v0.1 M0 smoke DUT: vectorized 32-bit SIMT integer ALU
+// tiny-gpu v0.1 smoke DUT: vectorized 32-bit SIMT integer ALU
 // Strictly obeys the IEEE 1800-2012 synthesizable subset in docs/architecture.md Section 5:
 //   - Plain module, value parameters/localparams, explicitly sized scalar/flat vector ports
 //   - Flattened lanes as [W*32-1:0] with indexed +: 32 slices

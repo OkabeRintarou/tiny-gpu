@@ -1,11 +1,11 @@
-# M1 freestanding RV32IM_Zicsr device kernels Makefile
+# Freestanding RV32IM_Zicsr device kernels Makefile
 
 CLANG   ?= clang
 LLD     ?= ld.lld-18
 READELF ?= llvm-readelf-18
 
-BUILD_DIR ?= ../../../build/kernels_m1
-LINK_LD   ?= ../../smoke/link.ld
+BUILD_DIR ?= ../../build/kernels
+LINK_LD   ?= ../smoke/link.ld
 
 CFLAGS := \
     --target=riscv32-unknown-elf \
@@ -18,7 +18,7 @@ CFLAGS := \
     -ffp-contract=off \
     -fno-math-errno \
     -O2 \
-    -I../../include \
+    -I../include \
     -Wall -Wextra -Werror
 
 LDFLAGS := -T $(LINK_LD) -nostdlib -m elf32lriscv
@@ -36,7 +36,7 @@ $(BUILD_DIR):
 $(BUILD_DIR)/crt0.o: crt0.S | $(BUILD_DIR)
 	$(CLANG) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/%.o: %.c ../../include/tinygpu_device.h | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: %.c ../include/tinygpu_device.h | $(BUILD_DIR)
 	$(CLANG) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/%.elf: $(BUILD_DIR)/crt0.o $(BUILD_DIR)/%.o $(LINK_LD)
@@ -50,7 +50,7 @@ check: all
 	    exit 1; \
 	  fi; \
 	done; \
-	echo "[sw/kernels/m1] PASS ($(words $(ELFS)) freestanding RV32IM_Zicsr ELFs)"
+	echo "[sw/kernels] PASS ($(words $(ELFS)) freestanding RV32IM_Zicsr ELFs)"
 
 clean:
 	rm -rf $(BUILD_DIR)
