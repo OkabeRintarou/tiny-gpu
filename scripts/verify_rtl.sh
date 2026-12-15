@@ -12,7 +12,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "=== [RTL 1/4] Activate toolchain & build kernels + ISS library ==="
+echo "=== [RTL 1/5] Activate toolchain & build kernels + ISS library ==="
 ./scripts/setup_tools.sh
 # shellcheck source=scripts/env.sh
 source "$ROOT_DIR/scripts/env.sh"
@@ -38,7 +38,7 @@ RTL_BUILD="$ROOT_DIR/build/rtl_verify"
 rm -rf "$RTL_BUILD"
 mkdir -p "$RTL_BUILD"
 
-echo "=== [RTL 2/4] 3-tool SV checks (Verilator / Icarus / Yosys) ==="
+echo "=== [RTL 2/5] 3-tool SV checks (Verilator / Icarus / Yosys) ==="
 # Verilator --lint-only -Wall for W=8 and W=16
 verilator --lint-only -Wall --top-module tiny_gpu_top -GW=8 "${RTL_SRCS[@]}"
 verilator --lint-only -Wall --top-module tiny_gpu_top -GW=16 "${RTL_SRCS[@]}"
@@ -90,7 +90,7 @@ yosys -p "read_verilog -sv ${RTL_SRCS[*]}; chparam -set SHARED_CAPACITY 256 tiny
 check_yosys_log "$RTL_BUILD/yosys_synth_w8.log"
 echo "[yosys] tiny_gpu_top W=8/W=16 elaboration + W=8 gate-level synth PASS"
 
-echo "=== [RTL 3/4] Verilator lockstep co-sim + fault/stall suite (W=8) ==="
+echo "=== [RTL 3/5] Verilator lockstep co-sim + fault/stall suite (P=4, W=8) ==="
 mkdir -p "$RTL_BUILD/sim_w8"
 verilator --cc --exe --build -j 0 -Wall \
     --Mdir "$RTL_BUILD/sim_w8" \
@@ -103,17 +103,30 @@ verilator --cc --exe --build -j 0 -Wall \
     -o Vtiny_gpu_lockstep_w8 >/dev/null
 "$RTL_BUILD/sim_w8/Vtiny_gpu_lockstep_w8"
 
-echo "=== [RTL 4/4] Verilator lockstep co-sim + fault/stall suite (W=16) ==="
+echo "=== [RTL 4/5] Verilator lockstep co-sim + fault/stall suite (P=4, W=16) ==="
 mkdir -p "$RTL_BUILD/sim_w16"
 verilator --cc --exe --build -j 0 -Wall \
     --Mdir "$RTL_BUILD/sim_w16" \
     --top-module tiny_gpu_top \
-    -GW=16 \
-    -CFLAGS "-std=c++20 -O2 -Wall -Wextra -I$ROOT_DIR/sim/include -DTG_W=16 -DTINYGPU_KERNEL_DIR=\\\"$ROOT_DIR/build/kernels\\\"" \
+    -GP=4 -GW=16 \
+    -CFLAGS "-std=c++20 -O2 -Wall -Wextra -I$ROOT_DIR/sim/include -DTG_P=4 -DTG_W=16 -DTINYGPU_KERNEL_DIR=\\\"$ROOT_DIR/build/kernels\\\"" \
     -LDFLAGS "$ROOT_DIR/build/cmake/libtinygpu_sim.a" \
     "${RTL_SRCS[@]}" \
     "$ROOT_DIR/tb/tiny_gpu_lockstep_tb.cpp" \
     -o Vtiny_gpu_lockstep_w16 >/dev/null
 "$RTL_BUILD/sim_w16/Vtiny_gpu_lockstep_w16"
+
+echo "=== [RTL 5/5] Verilator lockstep co-sim + full-block capacity (P=16, W=8, N=128) ==="
+mkdir -p "$RTL_BUILD/sim_p16_w8"
+verilator --cc --exe --build -j 0 -Wall \
+    --Mdir "$RTL_BUILD/sim_p16_w8" \
+    --top-module tiny_gpu_top \
+    -GP=16 -GW=8 \
+    -CFLAGS "-std=c++20 -O2 -Wall -Wextra -I$ROOT_DIR/sim/include -DTG_P=16 -DTG_W=8 -DTINYGPU_KERNEL_DIR=\\\"$ROOT_DIR/build/kernels\\\"" \
+    -LDFLAGS "$ROOT_DIR/build/cmake/libtinygpu_sim.a" \
+    "${RTL_SRCS[@]}" \
+    "$ROOT_DIR/tb/tiny_gpu_lockstep_tb.cpp" \
+    -o Vtiny_gpu_lockstep_p16_w8 >/dev/null
+"$RTL_BUILD/sim_p16_w8/Vtiny_gpu_lockstep_p16_w8"
 
 echo "=== [RTL] All RTL 3-tool + lockstep + fault/stall checks PASSED ==="

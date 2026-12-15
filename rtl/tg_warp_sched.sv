@@ -9,7 +9,7 @@ module tg_warp_sched #(
     parameter int unsigned P = 4,
     parameter int unsigned W = 8
 ) (
-    input  logic [3:0]        block_warps_i,
+    input  logic [4:0]        block_warps_i,
     input  logic [3:0]        warp_rr_cursor_i,
     input  logic [P*W-1:0]    valid_mask_i,
     input  logic [P*W-1:0]    exited_mask_i,
@@ -65,7 +65,7 @@ module tg_warp_sched #(
             tmp_pm   = parked_mask_i[w*W +: W];
             tmp_live = tmp_vm & ~tmp_em;
             tmp_run  = tmp_live & ~tmp_pm;
-            if (w < {28'd0, block_warps_i}) begin
+            if (w < {27'd0, block_warps_i}) begin
                 warp_live[w]     = |tmp_live;
                 warp_runnable[w] = |tmp_run;
                 runnable_bits[w*W +: W] = tmp_run;
@@ -79,21 +79,21 @@ module tg_warp_sched #(
         sel_warp_o = 4'd0;
         for (int k = P - 1; k >= 0; k = k - 1) begin
             tmp_sum_w = {1'b0, warp_rr_cursor_i} + k[4:0];
-            if (tmp_sum_w >= {1'b0, block_warps_i}) begin
-                tmp_idx_w = tmp_sum_w[3:0] - block_warps_i;
+            if (tmp_sum_w >= block_warps_i) begin
+                tmp_idx_w = tmp_sum_w[3:0] - block_warps_i[3:0];
             end else begin
                 tmp_idx_w = tmp_sum_w[3:0];
             end
-            if (k < {28'd0, block_warps_i}) begin
+            if (k < {27'd0, block_warps_i}) begin
                 if (warp_runnable[tmp_idx_w[PW-1:0]]) begin
                     sel_warp_o = tmp_idx_w;
                 end
             end
         end
 
-        if (block_warps_i == 4'd0) begin
+        if (block_warps_i == 5'd0) begin
             next_warp_rr_cursor_o = 4'd0;
-        end else if (({1'b0, sel_warp_o} + 5'd1) >= {1'b0, block_warps_i}) begin
+        end else if (({1'b0, sel_warp_o} + 5'd1) >= block_warps_i) begin
             next_warp_rr_cursor_o = 4'd0;
         end else begin
             next_warp_rr_cursor_o = sel_warp_o + 4'd1;

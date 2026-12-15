@@ -152,8 +152,8 @@ module tiny_gpu_top #(
     logic [31:0] block_idx_x_q;
     logic [31:0] block_idx_y_q;
     logic [31:0] block_idx_z_q;
-    logic [7:0]  block_threads_q;
-    logic [3:0]  block_warps_q;
+    logic [8:0]  block_threads_q;
+    logic [4:0]  block_warps_q;
 
     // Per-block warp state (flattened vectors for 3-tool SV-2012 compliance)
     logic [3:0]        warp_rr_cursor_q;
@@ -226,7 +226,7 @@ module tiny_gpu_top #(
     logic        desc_is_launch;
     logic        desc_is_copy;
     logic        desc_valid;
-    logic [7:0]  desc_block_threads;
+    logic [8:0]  desc_block_threads;
 
     logic        sched_block_done;
     logic        sched_has_runnable;
@@ -462,7 +462,7 @@ module tiny_gpu_top #(
     logic        is_shared_custom;
     logic [2:0]  mem_op_size;
     logic        mem_op_is_write;
-    logic [8:0]  block_warps_calc;
+    logic [9:0]  block_warps_calc;
     logic [W-1:0] ballot_mask;
     logic [W-1:0] split_fall_mask;
     logic [W-1:0] split_jump_mask;
@@ -586,8 +586,8 @@ module tiny_gpu_top #(
         ac_tid      = cur_tid;
 
         // Collective combinational helpers (ballot, split, shfl, deadlock pc)
-        block_warps_calc = ({1'b0, block_threads_q} + W[8:0] - 9'd1) >> LW;
-        unused_sigs      = desc_is_launch | dec_is_fence | dec_is_custom0 | (|block_warps_calc[8:4]);
+        block_warps_calc = ({1'b0, block_threads_q} + W[9:0] - 10'd1) >> LW;
+        unused_sigs      = desc_is_launch | dec_is_fence | dec_is_custom0 | (|block_warps_calc[9:5]);
         ballot_mask      = '0;
         split_fall_mask  = '0;
         split_jump_mask  = '0;
@@ -614,7 +614,7 @@ module tiny_gpu_top #(
         any_warp_exited = 1'b0;
         deadlock_pc     = 32'hFFFF_FFFF;
         for (int w = P - 1; w >= 0; w = w - 1) begin
-            if (w < {28'd0, block_warps_q}) begin
+            if (w < {27'd0, block_warps_q}) begin
                 if ((exited_mask_q[w*W +: W] & valid_mask_q[w*W +: W]) != '0) begin
                     any_warp_exited = 1'b1;
                 end
@@ -864,7 +864,7 @@ module tiny_gpu_top #(
 
         bar_all_arrived_next = 1'b1;
         for (int unsigned w = 0; w < P; w = w + 1) begin
-            if (w < {28'd0, block_warps_q}) begin
+            if (w < {27'd0, block_warps_q}) begin
                 if (bar_arrived_next[w*W +: W] != valid_mask_q[w*W +: W]) begin
                     bar_all_arrived_next = 1'b0;
                 end
@@ -907,8 +907,8 @@ module tiny_gpu_top #(
             block_idx_x_q      <= 32'd0;
             block_idx_y_q      <= 32'd0;
             block_idx_z_q      <= 32'd0;
-            block_threads_q    <= 8'd0;
-            block_warps_q      <= 4'd0;
+            block_threads_q    <= 9'd0;
+            block_warps_q      <= 5'd0;
             warp_rr_cursor_q   <= 4'd0;
             valid_mask_q       <= '0;
             exited_mask_q      <= '0;
@@ -1131,7 +1131,7 @@ module tiny_gpu_top #(
 
                         ST_BLK_INIT: begin
                             // Initialize per-block warp metadata; RF init runs next
-                            block_warps_q    <= block_warps_calc[3:0];
+                            block_warps_q    <= block_warps_calc[4:0];
                             warp_rr_cursor_q <= 4'd0;
                             exited_mask_q    <= '0;
                             parked_mask_q    <= '0;
@@ -1143,7 +1143,7 @@ module tiny_gpu_top #(
                             bar_pc_q         <= 32'd0;
                             bar_arrived_q    <= '0;
                             for (int unsigned t = 0; t < P * W; t = t + 1) begin
-                                valid_mask_q[t]            <= (t < {24'd0, block_threads_q});
+                                valid_mask_q[t]            <= (t < {23'd0, block_threads_q});
                                 lane_pc_q[t*32 +: 32]      <= entry_pc_q;
                             end
                             rf_init_tid_q <= 8'd0;
@@ -1167,7 +1167,7 @@ module tiny_gpu_top #(
                             end
                             if (rf_init_reg_q == 5'd31) begin
                                 rf_init_reg_q <= 5'd0;
-                                if ({1'b0, rf_init_tid_q} + 9'd1 >= {1'b0, block_threads_q}) begin
+                                if ({1'b0, rf_init_tid_q} + 9'd1 >= block_threads_q) begin
                                     state_q <= ST_SCHED;
                                 end else begin
                                     rf_init_tid_q <= rf_init_tid_q + 8'd1;
@@ -1531,7 +1531,7 @@ module tiny_gpu_top #(
                                     bar_pc_q      <= 32'd0;
                                     bar_arrived_q <= '0;
                                     for (int unsigned w = 0; w < P; w = w + 1) begin
-                                        if (w < {28'd0, block_warps_q}) begin
+                                        if (w < {27'd0, block_warps_q}) begin
                                             parked_mask_q[w*W +: W] <= parked_mask_q[w*W +: W] & ~valid_mask_q[w*W +: W];
                                             for (int unsigned i = 0; i < W; i = i + 1) begin
                                                 if (valid_mask_q[w*W + i]) begin

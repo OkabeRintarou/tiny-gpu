@@ -27,6 +27,10 @@
 #include <string>
 #include <vector>
 
+#ifndef TG_P
+#define TG_P 4
+#endif
+
 #ifndef TG_W
 #define TG_W 8
 #endif
@@ -35,6 +39,7 @@ using namespace tinygpu;
 
 namespace {
 
+constexpr uint32_t kP = TG_P;
 constexpr uint32_t kW = TG_W;
 int g_failures = 0;
 
@@ -489,7 +494,7 @@ void run_lockstep_launch(const char *label,
 void test_lockstep_vector_add() {
     MachineConfig cfg{};
     cfg.num_cores = 1;
-    cfg.warps_per_core = 4;
+    cfg.warps_per_core = kP;
     cfg.warp_width = kW;
     cfg.alus_per_core = 8;
     Simulator iss(cfg);
@@ -539,7 +544,7 @@ void test_lockstep_vector_add() {
 void test_lockstep_divergent_branch_shfl() {
     MachineConfig cfg{};
     cfg.num_cores = 1;
-    cfg.warps_per_core = 4;
+    cfg.warps_per_core = kP;
     cfg.warp_width = kW;
     cfg.alus_per_core = 8;
     Simulator iss(cfg);
@@ -580,7 +585,7 @@ void test_lockstep_divergent_branch_shfl() {
 void test_lockstep_shared_reduction() {
     MachineConfig cfg{};
     cfg.num_cores = 1;
-    cfg.warps_per_core = 4;
+    cfg.warps_per_core = kP;
     cfg.warp_width = kW;
     cfg.alus_per_core = 8;
     Simulator iss(cfg);
@@ -619,7 +624,7 @@ void test_lockstep_shared_reduction() {
 void test_lockstep_global_atomics() {
     MachineConfig cfg{};
     cfg.num_cores = 1;
-    cfg.warps_per_core = 4;
+    cfg.warps_per_core = kP;
     cfg.warp_width = kW;
     cfg.alus_per_core = 8;
     Simulator iss(cfg);
@@ -666,7 +671,7 @@ void test_lockstep_global_atomics() {
 void test_rtl_rv32m_and_copy_stalls() {
     MachineConfig cfg{};
     cfg.num_cores = 1;
-    cfg.warps_per_core = 4;
+    cfg.warps_per_core = kP;
     cfg.warp_width = kW;
     cfg.alus_per_core = 8;
     Simulator iss(cfg);
@@ -756,7 +761,7 @@ void test_rtl_rv32m_and_copy_stalls() {
 void test_rtl_faults_and_reset() {
     MachineConfig cfg{};
     cfg.num_cores = 1;
-    cfg.warps_per_core = 4;
+    cfg.warps_per_core = kP;
     cfg.warp_width = kW;
     cfg.alus_per_core = 8;
     Simulator iss(cfg);
@@ -822,14 +827,14 @@ void test_rtl_faults_and_reset() {
         bad.words[0] = 99u;
         run_fault_case("err1_bad_op", {kInsnRet}, bad, 1u);
     }
-    run_fault_case("err1_bad_block", {kInsnRet}, make_launch(4u * kW + 1u), 1u);
+    run_fault_case("err1_bad_block", {kInsnRet}, make_launch(kP * kW + 1u), 1u);
 
     // Error 2: Illegal instruction (ECALL, EBREAK, CSR write)
     run_fault_case("err2_ecall", {kInsnEcall, kInsnRet}, make_launch(4), 2u);
     run_fault_case("err2_ebreak", {kInsnEbreak, kInsnRet}, make_launch(4), 2u);
     run_fault_case("err2_csr_wr", {enc_i(0x73, 5, 1, 5, 0xCC0), kInsnRet}, make_launch(4), 2u);
 
-    // Error 3: Address / alignment / guard / shared OOB
+    // Error 3: Address / alignment / guard / shared OOB (including mixed-lane valid+faulting loads)
     run_fault_case("err3_guard",
                    {enc_i(0x13, 5, 0, 0, -64), enc_i(0x03, 6, 2, 5, 0), kInsnRet},
                    make_launch(1), 3u);
@@ -839,6 +844,22 @@ void test_rtl_faults_and_reset() {
     run_fault_case("err3_sram_oob",
                    {enc_i(0x13, 5, 0, 0, 16), enc_r(0x0B, 6, 0, 5, 0, 1), kInsnRet},
                    make_launch(1, 16), 3u);
+    // Mixed-lane faulting LW: lane 0 reads valid 0x83000000, lane 1 faults on misaligned 0x83000002
+    run_fault_case("err3_mixed_lw",
+                   {enc_i(0x73, 5, 2, 0, 0xCCC),   // csrr t0, lane
+                    enc_i(0x13, 5, 1, 5, 1),       // slli t0, t0, 1  (2*lane)
+                    enc_u(0x37, 6, kArenaBase),    // lui  t1, 0x83000
+                    enc_r(0x33, 6, 0, 6, 5, 0),    // add  t1, t1, t0
+                    enc_i(0x03, 7, 2, 6, 0),       // lw   t2, 0(t1) -> lane 0 ok, lane 1 misaligned
+                    kInsnRet},
+                   make_launch(4), 3u);
+    // Mixed-lane faulting tg.ld.s: shared=16, lane 0 reads offset 0, lane 1 faults on offset 16
+    run_fault_case("err3_mixed_lds",
+                   {enc_i(0x73, 5, 2, 0, 0xCCC),   // csrr t0, lane
+                    enc_i(0x13, 5, 1, 5, 4),       // slli t0, t0, 4  (16*lane)
+                    enc_r(0x0B, 7, 0, 5, 0, 1),    // tg.ld.s t2, t0, 0 -> lane 0 ok, lane 1 OOB
+                    kInsnRet},
+                   make_launch(4, 16), 3u);
 
     // Error 4: Collective (bar PC mismatch, join deadlock, non-uniform tg.split b)
     run_fault_case("err4_bar_pc",
@@ -873,6 +894,51 @@ void test_rtl_faults_and_reset() {
     CHECK_EQ(rtl.mmio_read(mmio::kStatus), 0u);
 }
 
+// Full-block capacity lockstep test (exercises P*W threads in a single block, e.g. 128 or 256)
+void test_lockstep_full_block_vector_add() {
+    MachineConfig cfg{};
+    cfg.num_cores = 1;
+    cfg.warps_per_core = kP;
+    cfg.warp_width = kW;
+    cfg.alus_per_core = 8;
+    Simulator iss(cfg);
+    HostRuntime rt(iss);
+    RtlHarness rtl;
+
+    const LoadedElf elf = rt.load_kernel_elf(kernel_path("vector_add"));
+    const uint32_t N = kP * kW;
+
+    std::vector<int32_t> h_a(N), h_b(N);
+    for (uint32_t i = 0; i < N; ++i) {
+        h_a[i] = static_cast<int32_t>(i * 5) - 64;
+        h_b[i] = static_cast<int32_t>(i * 3) + 17;
+    }
+    const uint32_t d_a   = rt.arena().alloc(N * 4u);
+    const uint32_t d_b   = rt.arena().alloc(N * 4u);
+    const uint32_t d_out = rt.arena().alloc(N * 4u);
+    rt.copy_to_device(d_a, h_a.data(), N * 4u);
+    rt.copy_to_device(d_b, h_b.data(), N * 4u);
+
+    struct VecAddArgs { uint32_t a, b, out, n; } args{d_a, d_b, d_out, N};
+    const uint32_t d_args = rt.upload_args(&args, sizeof(args));
+
+    LaunchParams lp{};
+    lp.entry_pc   = elf.symbol_addr("vector_add_kernel");
+    lp.args_ptr   = d_args;
+    lp.args_bytes = sizeof(args);
+    lp.grid_x     = 1;
+    lp.block_x    = N;
+
+    run_lockstep_launch("full_block_vector_add", iss, rtl, lp, rt.arena().cursor() - kArenaBase,
+                        0x808u, 20u, 2u);
+
+    std::vector<int32_t> h_out(N, 0);
+    rtl.read_dram(d_out, h_out.data(), N * 4u);
+    for (uint32_t i = 0; i < N; ++i) {
+        CHECK_EQ(h_out[i], h_a[i] + h_b[i]);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -882,13 +948,14 @@ int main(int argc, char **argv) {
         const int before = g_failures;
         fn();
         if (g_failures == before) {
-            std::printf("[PASS W=%u] %s\n", kW, name);
+            std::printf("[PASS P=%u W=%u] %s\n", kP, kW, name);
         } else {
-            std::printf("[FAIL W=%u] %s\n", kW, name);
+            std::printf("[FAIL P=%u W=%u] %s\n", kP, kW, name);
         }
     };
 
     run("lockstep_vector_add", [] { test_lockstep_vector_add(); });
+    run("lockstep_full_block_vector_add", [] { test_lockstep_full_block_vector_add(); });
     run("lockstep_divergent_branch_shfl", [] { test_lockstep_divergent_branch_shfl(); });
     run("lockstep_shared_reduction", [] { test_lockstep_shared_reduction(); });
     run("lockstep_global_atomics", [] { test_lockstep_global_atomics(); });
@@ -896,9 +963,9 @@ int main(int argc, char **argv) {
     run("rtl_faults_and_reset", [] { test_rtl_faults_and_reset(); });
 
     if (g_failures != 0) {
-        std::fprintf(stderr, "TOTAL FAILURES [W=%u]: %d\n", kW, g_failures);
+        std::fprintf(stderr, "TOTAL FAILURES [P=%u W=%u]: %d\n", kP, kW, g_failures);
         return 1;
     }
-    std::printf("ALL RTL LOCKSTEP + FAULT/STALL TESTS PASSED [W=%u]\n", kW);
+    std::printf("ALL RTL LOCKSTEP + FAULT/STALL TESTS PASSED [P=%u W=%u]\n", kP, kW);
     return 0;
 }

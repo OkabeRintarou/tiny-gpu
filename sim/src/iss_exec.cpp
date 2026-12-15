@@ -382,6 +382,18 @@ bool Simulator::execute_warp_instruction(uint32_t core_id, uint32_t warp_id) {
                     return emit_and_fault(ErrorCode::IllegalInsn, warp_id * W + leader);
             }
             const uint32_t imm = imm_i(insn);
+            // Validate all active lanes before recording memory effects so faults match RTL
+            for (uint32_t i = 0; i < W; ++i) {
+                if (!((active_mask >> i) & 1u)) {
+                    continue;
+                }
+                const uint32_t tid = warp_id * W + i;
+                const uint32_t addr = orig_x[i][rs1] + imm;
+                bool is_shared = false;
+                if (!check_lane_access(core_id, tid, addr, size, /*is_write=*/false, is_shared)) {
+                    return emit_and_fault(ErrorCode::AddressAlign, tid);
+                }
+            }
             std::array<uint32_t, 16> vals{};
             for (uint32_t i = 0; i < W; ++i) {
                 if (!((active_mask >> i) & 1u)) {
@@ -390,9 +402,7 @@ bool Simulator::execute_warp_instruction(uint32_t core_id, uint32_t warp_id) {
                 const uint32_t tid = warp_id * W + i;
                 const uint32_t addr = orig_x[i][rs1] + imm;
                 uint32_t raw = 0;
-                if (!lane_load(core_id, tid, addr, size, raw)) {
-                    return emit_and_fault(ErrorCode::AddressAlign, tid);
-                }
+                lane_load(core_id, tid, addr, size, raw);
                 uint32_t val = raw;
                 if (is_signed) {
                     val = static_cast<uint32_t>(sext(raw, static_cast<int>(size * 8)));
@@ -771,7 +781,7 @@ bool Simulator::execute_warp_instruction(uint32_t core_id, uint32_t warp_id) {
                 if (rs2 != 0) {
                     return emit_and_fault(ErrorCode::IllegalInsn, warp_id * W + leader);
                 }
-                std::array<uint32_t, 16> vals{};
+                // Validate all active lanes before recording memory effects so faults match RTL
                 for (uint32_t i = 0; i < W; ++i) {
                     if (!((active_mask >> i) & 1u)) {
                         continue;
@@ -780,6 +790,13 @@ bool Simulator::execute_warp_instruction(uint32_t core_id, uint32_t warp_id) {
                     if (!check_shared_offset(off, 4u)) {
                         return emit_and_fault(ErrorCode::AddressAlign, warp_id * W + i);
                     }
+                }
+                std::array<uint32_t, 16> vals{};
+                for (uint32_t i = 0; i < W; ++i) {
+                    if (!((active_mask >> i) & 1u)) {
+                        continue;
+                    }
+                    const uint32_t off = orig_x[i][rs1];
                     uint32_t val = 0;
                     std::memcpy(&val, &core.shared_sram[off], 4);
                     vals[i] = val;

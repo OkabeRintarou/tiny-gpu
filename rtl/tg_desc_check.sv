@@ -14,7 +14,7 @@ module tg_desc_check #(
     output logic             is_launch_o,
     output logic             is_copy_o,
     output logic             valid_o,
-    output logic [7:0]       block_threads_o
+    output logic [8:0]       block_threads_o
 );
 
     localparam logic [32:0] K_IMAGE_BASE   = 33'h0_8000_0000;
@@ -35,8 +35,8 @@ module tg_desc_check #(
     logic        copy_rsvd_ok;
     logic        copy_spans_ok;
     logic        b_small;
-    logic [15:0] bxy16;
-    logic [23:0] bxyz24;
+    logic [17:0] bxy18;
+    logic [17:0] bxyz18;
     logic [32:0] arg_end;
     logic [32:0] dst_end;
     logic [32:0] src_end;
@@ -76,20 +76,20 @@ module tg_desc_check #(
                              ({1'b0, w2} >= K_ARG_BASE) && (arg_end <= K_ARG_END_EX);
         end
 
-        // Block product <= P * W <= 256 (each dim <= MAX_THREADS fits in 8 bits)
+        // Block product <= P * W <= 256 (each dim <= MAX_THREADS fits in 9 bits)
         b_small = (w7 <= MAX_THREADS[31:0]) &&
                   (w8 <= MAX_THREADS[31:0]) &&
                   (w9 <= MAX_THREADS[31:0]);
-        bxy16   = {8'd0, w7[7:0]} * {8'd0, w8[7:0]};
-        bxyz24  = {8'd0, bxy16} * {16'd0, w9[7:0]};
-        block_threads_o = bxyz24[7:0];
+        bxy18   = {9'd0, w7[8:0]} * {9'd0, w8[8:0]};
+        bxyz18  = {9'd0, bxy18[8:0]} * {9'd0, w9[8:0]};
+        block_threads_o = bxyz18[8:0];
 
         // Grid product overflow check is performed iteratively in tiny_gpu_top
         launch_dims_ok = (w4 != 32'd0) && (w5 != 32'd0) && (w6 != 32'd0) &&
                          (w7 != 32'd0) && (w8 != 32'd0) && (w9 != 32'd0) &&
                          b_small &&
-                         (bxy16 <= MAX_THREADS[15:0]) &&
-                         (bxyz24 <= MAX_THREADS[23:0]);
+                         (bxy18 <= MAX_THREADS[17:0]) &&
+                         (bxyz18 <= MAX_THREADS[17:0]);
 
         launch_shared_ok = (w10[3:0] == 4'd0) && (w10 <= SHARED_CAPACITY[31:0]);
         launch_feat_ok   = ((w11 & ~FEATURES) == 32'd0);
