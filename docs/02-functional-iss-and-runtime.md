@@ -281,10 +281,11 @@ lane.pc    = launch_.entry_pc;
 ```
 
 - 未分配页读 0；写 0 到新页时懒分配优化（`write_u8`/`write_u32` 中跳过）。
-- `read_u32/write_u32` 在页内 4 字节对齐时直接 `memcpy`，跨页时逐字节拼装
-  ——保证页边界处的数据正确性（测试里专门写入了
-  `kArenaLimit - 3 = 0xFFFFFFBC` 的跨页附近 4 字节并验证，
-  见 `test_mmio_and_arena`）。
+- `read_u32/write_u32` 在 `off <= 4092`（不跨页）时直接 `memcpy`，
+  跨页时逐字节拼装——保证页边界处的数据正确性（测试里专门写入了
+  `kArenaLimit - 3 = 0xFFFFFFBC` 的高端 4 字节并验证，
+  见 `test_mmio_and_arena`）。对齐要求由上层 lane 访问检查负责，
+  `SparseMemory` 本身只做存储语义。
 - `read_bytes/write_bytes` 按“页内剩余”切块循环，缺页时填 0。
 - `zero_bytes` 整页覆盖时直接 `erase` 掉页表项，部分覆盖时 `memset`。
 
@@ -701,7 +702,7 @@ before narrowing”，实现即 64 位推进、越界抛错、返回窄化后的
 ### 13.3 `HostRuntime` 门面
 
 `HostRuntime(Simulator&)` 组合了 `ArenaAllocator` 与参数 slab 分配，并把 runtime
-的三个计数（`arg_cursor_`、`next_tail_`）与 MMIO 状态保持一致：
+的两个游标（`arg_cursor_`、`next_tail_`）与 MMIO 状态保持一致：
 
 | 方法 | 行为 |
 |---|---|
@@ -819,7 +820,7 @@ tg_bar()；tid==0 输出 shared_sum_out[bid] = tg_ld_s(0)
 | `copy_command` | COPY | 成功拷贝；重叠 COPY 拒绝（error 1、HEAD 停留在 1）；reset 恢复 |
 | `fault_categories_and_reset` | fault 体系 | 见下若干子情形 |
 
-`fault_categories_and_reset` 一个用例里塞了契约四类 fault 的完整负面清单（共 13 个子情形）：
+`fault_categories_and_reset` 一个用例里塞了契约四类 fault 的完整负面清单（共 14 个子情形）：
 
 - 队列/描述符（error 1）：未知 opcode 99；block_threads=33 > P×W=32（默认配置 P=4、W=8）；
   请求 F feature（设备 features=0）；

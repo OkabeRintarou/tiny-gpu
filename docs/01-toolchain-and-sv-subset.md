@@ -36,8 +36,8 @@ rtl/smoke_alu.sv  tb/smoke_alu_tb.sv  tb/smoke_alu_tb.cpp
 | 选项 | 作用 | 去掉会怎样 |
 |---|---|---|
 | `--target=riscv32-unknown-elf` | 让 clang 直接产出裸机 RV32 目标文件 | 宿主目标的 x86 指令 |
-| `-march=rv32imf_zicsr` | 只启用本机实现的扩展：整数、`M` 乘除、`F` 单精度、`Zicsr` | 生成 A/C/D 指令 → ISS 判非法 |
-| `-mabi=ilp32f` | 32 位指针/长整型，浮点参数走 `fa0..` | 与 `-e` 入口约定不符 |
+| `-march=rv32imf_zicsr` | 冒烟用例启用整数、`M` 乘除、`F` 单精度、`Zicsr`；ISS 目前只执行其中的整数子集（F 指令会 fault，见 02 号文档 §9） | 生成 A/C/D 指令 → ISS 判非法 |
+| `-mabi=ilp32f` | 32 位指针/长整型，`float` 参数经 `fa0..`（与 `-march` 的 F 配套）；设备内核改用 `-mabi=ilp32` | 与 `-march` 的 F 扩展不匹配时链接期报 ABI 错误 |
 | `-ffreestanding` | 不假设有宿主环境，不内联 libc 语义 | 可能引用 `memcpy`/`errno` 等外部符号 |
 | `-fno-pic` | 生成绝对地址，不做 GOT/PLT | 设备端无动态链接器 |
 | `-msmall-data-limit=0` | 关闭 `gp` 相对小数据段寻址 | 访问 `.sdata` 需要 `gp` 初始化，而设备无 crt 初始化 `gp` |
@@ -63,19 +63,54 @@ LDFLAGS := -T link.ld -nostdlib -m elf32lriscv -e smoke_kernel
 OUTPUT_ARCH(riscv)
 ENTRY(_exit_stub)
 
-MEMORY { IMAGE (rx) : ORIGIN = 0x80000000, LENGTH = 16M }
+MEMORY
+{
+    IMAGE (rx) : ORIGIN = 0x80000000, LENGTH = 16M
+}
 
 SECTIONS
 {
     . = ORIGIN(IMAGE);
-    .text.exit_stub : ALIGN(4) { KEEP(*(.text.exit_stub)) } > IMAGE
-    .text           : ALIGN(4) { *(.text.startup*) *(.text*) } > IMAGE
-    .rodata         : ALIGN(16){ *(.rodata*) *(.srodata*) } > IMAGE
-    .data           : ALIGN(4) { *(.data*) *(.sdata*) } > IMAGE
+
+    .text.exit_stub : ALIGN(4)
+    {
+        KEEP(*(.text.exit_stub))
+    } > IMAGE
+
+    .text : ALIGN(4)
+    {
+        *(.text.startup*)
+        *(.text*)
+    } > IMAGE
+
+    .rodata : ALIGN(16)
+    {
+        *(.rodata*)
+        *(.srodata*)
+    } > IMAGE
+
+    .data : ALIGN(4)
+    {
+        *(.data*)
+        *(.sdata*)
+    } > IMAGE
     ASSERT(SIZEOF(.data) == 0, "tiny-gpu kernel image must not contain writable .data")
-    .bss (NOLOAD)   : ALIGN(4) { *(.bss*) *(.sbss*) *(COMMON) } > IMAGE
+
+    .bss (NOLOAD) : ALIGN(4)
+    {
+        *(.bss*)
+        *(.sbss*)
+        *(COMMON)
+    } > IMAGE
     ASSERT(SIZEOF(.bss) == 0, "tiny-gpu kernel image must not contain writable .bss")
-    /DISCARD/ : { *(.comment) *(.eh_frame*) *(.note*) *(.riscv.attributes) }
+
+    /DISCARD/ :
+    {
+        *(.comment)
+        *(.eh_frame*)
+        *(.note*)
+        *(.riscv.attributes)
+    }
 }
 ```
 
@@ -257,7 +292,7 @@ source scripts/env.sh
      打印各工具版本
 2/5  uv sync --frozen；uv run pytest -q tests/test_env.py
 3/5  make -C sw/smoke clean check        （§1 的全部编码断言）
-4/5  Verilator lint + C++ 仿真 / Icarus 细节化 + vvp / Yosys synth
+4/5  Verilator lint + C++ 仿真 / Icarus elaboration + vvp / Yosys synth
 5/5  全部通过
 ```
 

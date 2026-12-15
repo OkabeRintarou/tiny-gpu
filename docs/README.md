@@ -9,7 +9,7 @@
 |---:|---|---|---|
 | 0 | [architecture.md](architecture.md) | 整机设计契约：SIMT 机器模型、RV32IMF+Zicsr 与 custom-0/1 指令、Host/Device ABI v1、软件与数值计划、三工具验收门槛。这是**需求**，不是现状。 | — |
 | 1 | [01-toolchain-and-sv-subset.md](01-toolchain-and-sv-subset.md) | 如何用 clang + LLD 生成可载入设备的 freestanding RV32 ELF（链接脚本、退出桩、custom word 编码），如何在无 root 环境下封装 EDA 工具，以及三工具 SystemVerilog-2012 子集规则与 CI 验证流程。 | `sw/smoke/*`、`sw/kernels/*`、`scripts/*`、`rtl/smoke_alu.sv`、`tb/*` |
-| 2 | [02-functional-iss-and-runtime.md](02-functional-iss-and-runtime.md) | 功能级 C++20 SIMT ISS：取指/译码/执行、warp 调度与掩码栈、CSR、原子、4 KiB 分页内存、MMIO 环形队列、fault 码、ELF 装载、Arena 分配器与 4 个设备内核。 | `sim/include/tinygpu/*`、`sim/src/*`、`sw/include/tinygpu_device.h`、`tests/iss/test_iss.cpp` |
+| 2 | [02-functional-iss-and-runtime.md](02-functional-iss-and-runtime.md) | 功能级 C++20 SIMT ISS：取指/译码/执行、warp 调度与活动掩码（A/V/parked/exited 位图 + join/bar 汇合槽）、CSR、lane 序原子、4 KiB 分页内存、MMIO 环形队列、fault 码、ELF 装载、Arena 分配器与 4 个设备内核。 | `sim/include/tinygpu/*`、`sim/src/*`、`sw/include/tinygpu_device.h`、`tests/iss/test_iss.cpp` |
 
 建议的纵向切入方式：先读 `docs/architecture.md` §2（ISA）与 §3（ABI），
 再读 `sim/include/tinygpu/arch.h`——它是契约在代码中的字面投影（地址常量、CSR 号、fault 码、
