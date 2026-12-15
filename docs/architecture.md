@@ -163,7 +163,8 @@ use an assembly microkernel declaring the entire register footprint.
 ## 3. Host/device ABI v1
 
 All pointers are 32-bit physical byte addresses, little-endian. Intervals below
-are inclusive. Validate lengths/products in wider arithmetic; spans cannot wrap.
+are inclusive. Check lengths, products and exclusive ends in wider arithmetic;
+even a C one-past-end pointer must fit in 32 bits without wrapping.
 
 | Address range (hex) | Use |
 |---|---|
@@ -173,7 +174,8 @@ are inclusive. Validate lengths/products in wider arithmetic; spans cannot wrap.
 | 81000000–81003FFF | Host→dispatcher ring, 256 × 64 bytes; inaccessible to lanes |
 | 81004000–81FFFFFF | Argument slabs, device read-only |
 | 82000000–82FFFFFF | Downward stacks, 8 KiB per physical lane |
-| 83000000–FFFFFFFF | Global tensor/workspace arena, read/write |
+| 83000000–FFFFFFBF | Global tensor/workspace arena, read/write |
+| FFFFFFC0–FFFFFFFF | Reserved guard sector; no allocations or accesses |
 
 Other addresses and protection violations fault. Fetch only from the image.
 The runtime loads a statically linked ELF32 image at its linked addresses while
@@ -235,8 +237,10 @@ Of the stack region only its own slice is accessible. Other x/f bits start zero;
 stack contents are undefined. A normal C return executes the exit stub.
 Launch completes when all valid lanes of all blocks exit and writes drain.
 
-Use a 64-byte aligned arena bump allocator with checked sizes. Reserve persistent
-parameters, gradients and optimizer state first. Reuse temporary offsets by
+Use a 64-byte aligned arena bump allocator. Require `base ≥ 0x83000000` and
+`base + padded_bytes ≤ 0xFFFFFFC0` before narrowing, including alignment padding.
+The exclusive limit is representable but must never be dereferenced. Reserve
+persistent parameters, gradients and optimizer state first. Reuse temporary offsets by
 static last use, including backward consumers and residual branches. Rewind
 only after the last referencing command completes. Reject oversized plans or
 retile, checkpoint or reduce microbatch size before submission.
@@ -245,7 +249,8 @@ retile, checkpoint or reduce microbatch size before submission.
 
 - Build bare-metal kernels with RISC-V GCC + GNU binutils or Clang
   `--target=riscv32-unknown-elf` + LLD, `-march=rv32imf_zicsr -mabi=ilp32f
-  -ffreestanding -fno-pic -msmall-data-limit=0 -mno-relax -ffp-contract=off`.
+  -ffreestanding -fno-pic -msmall-data-limit=0 -mno-relax -ffp-contract=off
+  -fno-math-errno`.
   Use `rv32im_zicsr/ilp32` without F. Link with a device linker script and
   `-nostdlib`; supply needed builtins, explicit FMAs and custom op wrappers.
   The same ELF and queue bytes feed both backends.
@@ -270,8 +275,10 @@ retile, checkpoint or reduce microbatch size before submission.
 Use staged reductions and kernel boundaries for inter-block sums. Match PyTorch
 BN defaults: ε=1e−5, momentum 0.1, biased variance for normalization, unbiased
 for running variance (require >1 sample/channel). Start with FP32 throughout,
-explicit reduction order and no fast math. Use FDIV.S and FSQRT.S for division
-and reciprocal square root; implement exp/log with range reduction and tested
+explicit reduction order and no fast math. With F, require `__builtin_fmaf` and
+`__builtin_sqrtf` to emit FMADD.S and FSQRT.S inline, without libm calls;
+check disassembly and the freestanding link at -O0 and -O2. Use FDIV.S for
+division and 1/sqrt(x); implement exp/log with range reduction and tested
 polynomials in device software. Test zeros, infinities, NaNs and extreme logits.
 Then store eligible weights/activations in BF16, with FP32 accumulation,
 normalization, loss, gradient reductions and updates. Defer FP16 loss scaling
@@ -289,17 +296,32 @@ Microbatch BN differs from full-batch BN; use the same grouping in the reference
 ## 5. Verification and delivery gates
 
 Only free/open-source tools. Write synthesizable IEEE 1800-2012 SystemVerilog,
-no Chisel. Share a conservative RTL subset across Verilator 5.020, Icarus
-(`-g2012`) and Yosys (`read_verilog -sv`): plain modules, packed ports, explicit
-widths, synchronous memories, no classes, DPI or vendor IP in the DUT. Keep
-tracing, reference arithmetic and simulation-only checks in the harness.
+no Chisel. From the first RTL commit (M0), every supported DUT configuration
+must pass all three checks: Verilator 5.020 `--lint-only`, Icarus Verilog 12
+`-g2012 -s <top>` elaboration and Yosys 0.33 `read_verilog -sv …; synth -top <top>`.
+Reject unimplemented constructs even on a zero exit status. Icarus including
+all bits in an `always_comb` sensitivity list is conservative, not missing logic.
+
+| DUT subset allowed | Excluded |
+|---|---|
+| Plain modules, value parameters/localparams, explicitly sized scalar or flat vector ports; flatten lanes as `[W*32-1:0]` with indexed `+: 32` slices | Interfaces, `parameter type`, multidimensional packed ports and unpacked array ports |
+| Packed structs and enums, package-qualified `pkg::name`; copy a packed field to a local vector before variable indexing | Package `import` in headers or bodies, variable indexing of struct members such as `req.mask[i]` |
+| Continuous assignments, `always_comb`, `always_ff`, synchronous internal memories, bounded loops, generate, `if` and `case` with default | `inside`, assignment patterns such as `'{default:'0}` (use `'0` for a packed vector) |
+| Functions assigning the result to the function name; sized literals, slices, concatenation and `$signed`/`$unsigned` | Function `return` statements, type casts such as `op_t'(x)`, classes, DPI and vendor IP |
+
+Keep tracing, reference arithmetic and simulation-only checks in the harness.
 
 1. **PyTorch golden ↔ C++ ISS:** fix seeds, weights, data, layouts, reductions
    and BN mode; compare intermediates, loss, dX/dW, BN buffers and updated
-   parameters. Start with `|error| ≤ atol + rtol·|reference|`, (1e−5, 1e−4)
+   parameters. Require `|error| ≤ tol = atol + rtol·|reference|`, (1e−5, 1e−4)
    for FP32 and (1e−2, 2e−2) for BF16 against a matched-cast reference.
    Record max errors and worst index; require finite training outputs. Validate
    tiny gradients independently by finite differences away from nondifferentiable points.
+   In addition to end-to-end training, **teacher-force each kernel**: replay the
+   same frozen PyTorch operands, saved activations, upstream gradients and
+   pre-update state on the ISS. Compare every output and state change at the
+   same tolerance. Never feed a device result into the next isolated replay.
+   Include nonzero backward fixtures even when initialization masks a branch.
 2. **C++ functional ISS ↔ Verilator RTL:** implement the same masks, faults,
    queue and address map. Use an independent bit-level F reference (e.g. Berkeley
    SoftFloat). At each instruction retirement compare core/block/warp, PC,
@@ -312,13 +334,30 @@ tracing, reference arithmetic and simulation-only checks in the harness.
    atomic contention, bad descriptors, counter wrap, reset and FP edge cases.
    Cross-check small tests in Icarus; lint and synthesize each supported build.
 
+**Training fixture and calibration (M3/M4).** Seed PyTorch with 2 immediately
+before constructing layers with their default initializers; then zero the
+last BN scale in each residual branch. Fix SGD at
+η=0.01, μ=0.9, λ=1e−4. For the M4 smoke batch, seed the CPU generator with 0,
+draw `randn(8,3,224,224)` then `randint(0,1000,(8,))`, and use one BN group.
+Save the actual tensors, initial state, library versions and thread counts.
+
+Before judging device FP32 results, run the same fixture with oneDNN FP32,
+native PyTorch FP32 and native FP64 (widen the frozen FP32 inputs and weights).
+Use 12 CPU threads except for the native FP32 single-step check (one thread).
+Record the maximum pairwise reference spread per tensor and worst index.
+Require every element's spread ≤ `tol/10` for the numerical comparisons above,
+and the final loss spread ≤ `max(0.01, 0.05·|reference loss|)/10` for the
+independent 20-step runs. Use native FP32 as the reference for these bounds.
+If calibration fails, reject the fixture before device comparison; do not
+raise tolerances or count an uncalibrated run as a pass.
+
 | Gate | Required demonstration before advancing |
 |---|---|
 | M0 — toolchain | Pin open tools and uv dependencies; build and disassemble a freestanding RV32 ELF with custom words. Run a trivial DUT in Verilator 5.020 and Icarus; Yosys synth smoke test. |
 | M1 — RV32 SIMT | C++ ISS and one-core integer RTL: boot from ring, run C vector add, divergent branch/shuffle, shared reduction and atomic tests in retirement lockstep. Pass fault and randomized stall tests. |
 | M2 — MNIST MLP | Add full scalar F, arena/runtime and FP32 kernels. Match forward, backward and one SGD step on ISS and small RTL fixtures; demonstrate decreasing training loss on ISS. |
 | M3 — ResNet-18 | Lower CIFAR-10 graph, validate residual/BN/conv forward and backward on ISS, train a fixed subset; lockstep representative layer tiles in RTL. Profile bytes/cycles, then validate optional BF and MMA against scalar FMA. |
-| M4 — ResNet-50 | Run complete 224×224 inference and training steps on ISS; compare logits, top-1, gradients, BN and momentum updates with PyTorch. Lockstep sampled layer tiles and edge cases in RTL. For a reproducible convergence smoke test overfit a fixed 8-image batch for 20 steps: both losses must fall and final FP32 loss must agree within 5% relative or 0.01 absolute. Record seed, weights, LR schedule and batch grouping. Repeat with BF16 against matched precision when enabled. |
+| M4 — ResNet-50 | Run complete 224×224 inference and training steps on ISS plus teacher-forced kernel checks; compare logits, top-1, gradients, BN and momentum updates with PyTorch. Lockstep sampled layer tiles and edge cases in RTL. Overfit the calibrated 8-image batch for 20 steps without teacher forcing: both losses must fall and final FP32 loss must agree within 5% relative or 0.01 absolute. Record seed, weights, LR schedule and batch grouping. Repeat with BF16 against matched precision when enabled. |
 
 At 64 MAC/cycle, even ideal forward compute takes ~64 million cycles/image
 (~11 minutes at a hypothetical 100 k simulated cycles/s); scalar RTL and
